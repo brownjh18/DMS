@@ -195,7 +195,8 @@ h3 { font-size: 16px; }
 .login-form .field { margin-bottom: 17px; }
 .login-form .field input { min-height: 45px; }
 .password-field { position: relative; }
-.password-field button { position: absolute; right: 6px; top: 5px; }
+.password-field input { padding-right: 42px; }
+.password-field button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 .login-submit { min-height: 44px; margin-top: 5px; }
 .login-help { color: var(--muted); font-size: 10px; text-align: center; margin-top: 22px; }
 
