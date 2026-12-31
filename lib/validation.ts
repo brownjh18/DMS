@@ -5,12 +5,20 @@ export const emailSchema = z.string().trim().email().max(254).transform((value) 
 export const passwordSchema = z.string().min(10, "Use at least 10 characters").max(128, "Use no more than 128 characters");
 export const uuidSchema = z.string().uuid();
 export const permissionSchema = z.enum(["VIEW_DEPARTMENT", "MANAGE_DEPARTMENT", "ASSIGN_PERSONNEL", "EDIT_PROGRAM", "APPROVE_PROGRAM", "PUBLISH_PROGRAM"]);
+const departmentRoleSchema = z.enum(["LEADER", "CO_LEADER", "MEMBER"]);
+const accountRoleSchema = z.enum(["CHURCH_ADMIN", "DEPARTMENT_LEADER", "MEMBER"]);
 
 export const loginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
 
+const permissionListSchema = z
+  .array(permissionSchema)
+  .max(10)
+  .transform((values) => [...new Set(values)]);
+
 const userDepartmentSchema = z.object({
   departmentId: uuidSchema,
-  role: z.enum(["LEADER", "CO_LEADER", "MEMBER"]).default("MEMBER"),
+  role: departmentRoleSchema.default("MEMBER"),
+  permissions: permissionListSchema.optional(),
 });
 
 export const userDepartmentsSchema = z
@@ -22,13 +30,13 @@ export const createUserSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: emailSchema,
   phone: z.string().trim().max(40).optional(),
-  role: z.enum(["CHURCH_ADMIN", "DEPARTMENT_LEADER", "MEMBER"]).default("MEMBER"),
+  role: accountRoleSchema.default("MEMBER"),
   departments: userDepartmentsSchema.optional(),
 });
 export const updateUserSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   phone: z.string().trim().max(40).nullable().optional(),
-  role: z.enum(["CHURCH_ADMIN", "DEPARTMENT_LEADER", "MEMBER"]).optional(),
+  role: accountRoleSchema.optional(),
   isActive: z.boolean().optional(),
   departments: userDepartmentsSchema.optional(),
 }).refine((value) => Object.keys(value).length > 0, "No changes supplied");
@@ -58,18 +66,18 @@ export const departmentSchema = z.object({
 
 export const memberSchema = z.object({
   userId: uuidSchema,
-  role: z.enum(["LEADER", "CO_LEADER", "MEMBER"]).default("MEMBER"),
+  role: departmentRoleSchema.default("MEMBER"),
   title: z.string().trim().max(100).optional(),
   reportsToId: uuidSchema.nullable().optional(),
   sortOrder: z.number().int().min(0).max(10000).default(0),
-  permissions: z.array(permissionSchema).max(10).default([]),
+  permissions: permissionListSchema.optional(),
 });
 export const updateMemberSchema = z.object({
-  role: z.enum(["LEADER", "CO_LEADER", "MEMBER"]).optional(),
+  role: departmentRoleSchema.optional(),
   title: z.string().trim().max(100).nullable().optional(),
   reportsToId: uuidSchema.nullable().optional(),
   sortOrder: z.number().int().min(0).max(10000).optional(),
-  permissions: z.array(permissionSchema).max(10).optional(),
+  permissions: permissionListSchema.optional(),
 });
 
 export const programSchema = z.object({
@@ -102,3 +110,34 @@ export const programTransitionSchema = z.object({
   note: z.string().trim().max(2000).optional(),
 });
 export const bridgeDeviceSchema = z.object({ name: z.string().trim().min(2).max(100) });
+
+export const registryGenderSchema = z.enum(["MALE", "FEMALE", "OTHER"]);
+export const registryContactSchema = z.object({
+  name: z.string().trim().min(2, "Enter the contact's full name").max(120),
+  contact: z.string().trim().min(3, "Enter a phone number or email address").max(120),
+  residence: z.string().trim().min(2, "Enter the place of residence").max(160),
+  church: z.string().trim().min(2, "Enter the church").max(120),
+  gender: registryGenderSchema,
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+export const updateRegistryContactSchema = registryContactSchema.partial().refine((value) => Object.keys(value).length > 0, "No changes supplied");
+
+export const registerSchema = z.object({
+  name: z.string().trim().min(2, "Enter your full name").max(120),
+  email: emailSchema,
+  phone: z.string().trim().max(40).optional().transform((value) => value || undefined),
+  password: passwordSchema,
+  departmentId: uuidSchema.nullable().optional(),
+  message: z.string().trim().max(500).optional().transform((value) => value || undefined),
+});
+
+export const registrationReviewSchema = z.object({
+  action: z.enum(["APPROVE", "REJECT"]),
+  note: z.string().trim().max(1000).optional(),
+  role: accountRoleSchema.optional(),
+  departmentId: uuidSchema.nullable().optional(),
+  departmentRole: departmentRoleSchema.optional(),
+});
+
+export const REPORT_FORMATS = ["pdf", "xlsx"] as const;
+export const reportFormatSchema = z.enum(REPORT_FORMATS);

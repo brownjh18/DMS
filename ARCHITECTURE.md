@@ -11,11 +11,12 @@ Responsive web / PWA
         v
 Next.js App Router (UI + server route handlers)
         |
-        +-- Auth / sessions / account management
-        +-- Departments / personnel / permission grants
+        +-- Auth / sessions / account management / registration requests
+        +-- Departments / personnel / custom permission grants
         +-- Programs / run sheets / approval workflow
+        +-- Church registry contact book / PDF and Excel reports
         +-- Bridge device and command coordination
-        +-- Audit and program events
+        +-- Audit, activity logs, and program events
         |
         | Prisma Client + PostgreSQL driver adapter
         v
@@ -48,14 +49,22 @@ app/
     dashboard/           operational overview
     departments/         directory and department profile
     freeshow/            bridge devices and sync commands
+    logs/                administrator activity log viewer
     programs/            program list and editor
-    users/               administrator account management
+    registry/            church registry contact book and report downloads
+    reports/             administrator PDF/Excel report centre
+    users/               account management and registration approvals
+  register/              public account registration request page
   api/
     auth/                login, logout, password change
     bridge/              device authentication, commands, acknowledgements
-    departments/         profiles, personnel, hierarchy, grants
+    departments/         profiles, personnel, hierarchy, grants, delete
     programs/            drafts, items, transitions
-    users/               account administration
+    register/            public registration request intake
+    registration-requests/ administrator approval/rejection
+    registry/            registry contact read/create/update/delete
+    reports/             PDF and Excel exports for departments, programs, users, registry
+    users/               account administration and deletion
 components/              reusable UI and client editors
 lib/
   api.ts                 API errors, CSRF origin checks, role gates
@@ -63,9 +72,18 @@ lib/
   auth.ts                sessions and server page authorization
   bridge.ts              device-token authentication
   db.ts                  pooled PostgreSQL client
-  permissions.ts         pure role/department capability rules
+  download.ts            attachment response helper
+  excel.ts               ExcelJS workbook builder
+  pdf.ts                 pdf-lib report renderer
+  permissions.ts         pure role/department capability rules and custom grant resolution
   program-visibility.ts  shared list/detail visibility filter
   programs.ts            relation includes and server-side guards
+  rate-limit.ts          login throttling and registration rate limiting
+  registration.ts        registration request include/view helpers
+  registry-analysis.ts   registry period ranges, analysis, and report document builder
+  reports.ts             department, program, and user report builders
+  user-accounts.ts       account membership query and department assertions
+  user-departments.ts    department role labels and permission persistence helpers
   validation.ts          request schemas
   workflow.ts            allowed program state transitions
 prisma/                  schema, migrations, idempotent seed
@@ -84,9 +102,10 @@ Route handlers and server pages must both enforce access. The proxy is only a na
 - Sessions expire after seven days. Password resets and account deactivation delete all user sessions.
 - Newly created accounts start with the default temporary password `password`, stored only as a bcrypt hash, with `mustChangePassword` set. The person signs in with that password and must choose their own password (at least 10 characters, different from the current one) before any other authenticated API request is allowed. The login screen directs them to `/account/password`.
 - Administrator-triggered password resets generate a random one-time password with `crypto.randomInt`, return it once, and again require a password change at the next sign-in.
-- Failed logins are throttled per IP and account in PostgreSQL for 15 minutes after 12 failures.
+- Failed logins are throttled per IP and account in PostgreSQL for 15 minutes after 12 failures. Successful logins write a `USER_LOGIN` audit entry.
+- Public registration at `/api/register` is rate-limited per client IP, rejects existing accounts and duplicate pending requests, and stores the chosen password only as a bcrypt hash on the pending `RegistrationRequest`. While a request is pending or rejected, signing in with that email and password returns a specific `403 REGISTRATION_PENDING` or `403 REGISTRATION_REJECTED` message. Approval creates the account with the stored hash and `mustChangePassword=false`; rejection leaves no account.
 - Cookie-authenticated mutations require a trusted `Origin`. Bridge requests instead use device bearer tokens and are exempt from browser-origin checks.
-- A user cannot demote/deactivate their own administrator account; the last active administrator cannot be removed.
+- A user cannot demote/deactivate/delete their own administrator account, and the last active administrator cannot be removed or deactivated. Deleting an account also requires reassigning its authored programs, program events, and bridge devices to the acting administrator; `AuditLog.actorId` becomes null (`onDelete: SetNull`) so history is preserved.
 
 Production must use HTTPS. Login rate limiting depends on a trusted reverse proxy when `X-Forwarded-For` is used.
 
@@ -104,14 +123,19 @@ Authorization is role-based **and** department-scoped. Hiding a control is only 
 | Approve/reject/return | All | Granted department | No |
 | Publish approved programs | All | Only with explicit `PUBLISH_PROGRAM` | Only with explicit grant |
 | Register/revoke bridge devices | Yes | No | No |
+| Download full reports / view activity logs | Yes | No | No |
+| View registry contacts and registry reports | Yes | Yes | Yes |
+| Add/edit/delete registry contacts | Yes | No | No |
 
-Explicit grants are `VIEW_DEPARTMENT`, `MANAGE_DEPARTMENT`, `ASSIGN_PERSONNEL`, `EDIT_PROGRAM`, `APPROVE_PROGRAM`, and `PUBLISH_PROGRAM`. A leader's defaults do **not** include publishing. Church-wide programs without a department are administrator-only for creation and workflow decisions.
+Explicit grants are `VIEW_DEPARTMENT`, `MANAGE_DEPARTMENT`, `ASSIGN_PERSONNEL`, `EDIT_PROGRAM`, `APPROVE_PROGRAM`, and `PUBLISH_PROGRAM`. `VIEW_DEPARTMENT` is mandatory for every membership and is always resolved in. Grants are **fully authoritative**: `buildAccess` no longer infers edit capability from the leader/co-leader role. An administrator can, from either the Accounts page or a department's personnel editor, remove privileges from a leader or grant any subset to a member; role defaults are only applied when a membership is created or its role changes without an explicit list. Explicit grants are de-duplicated and stored in `DepartmentMemberPermission`. Church-wide programs without a department are administrator-only for creation and workflow decisions.
 
 Published and archived programs are visible to authenticated users. Drafts and pending programs are limited to administrators, the creator, and users with visibility into the owning department.
 
+Deletion rules: department `DELETE` permanently removes the department (timeline and memberships cascade, programs keep their history with `departmentId=null`); `DELETE ?archive=1` preserves the old archive-only behaviour. Program `DELETE` lets administrators remove any status while leaders remain limited to editable drafts. Only church administrators can delete departments, programs owned by others, or accounts.
+
 ## 6. Department leadership
 
-A department owns a weekly meeting timetable: one or more `DepartmentMeeting` rows, each with a weekday, start time, optional end time, optional session label, and optional location. The timetable is edited inline on the department profile and shown on the department directory, profile sidebar, and dashboard.
+A department owns a weekly meeting timetable: one or more `DepartmentMeeting` rows, each with a weekday, start time, optional end time, optional session label, and optional location. The department page shows a brief read-only profile (location, meeting count, people/leader count, colour, description, vision, timetable, leadership) so members can read it without opening the editor; managers click **Edit** to open a modal containing the profile fields and timetable editor. The timetable is also shown on the department directory and dashboard.
 
 A department membership connects one active account to one department. It has:
 
@@ -120,11 +144,26 @@ A department membership connects one active account to one department. It has:
 - An optional `reportsToId` leadership edge within the same department.
 - A set of department-specific permission grants.
 
-A person can be placed in their department(s) while their account is created or edited on the Accounts page. Each selected department carries a `MEMBER`, `CO_LEADER`, or `LEADER` department role; new memberships and role changes receive the role's default permission grants, and removing the membership removes access to that department. Holding a co-leader or leader department role always keeps the account at least at the `DEPARTMENT_LEADER` role. The accounts table lists each person's departments and department roles.
+A person can be placed in their department(s) while their account is created or edited on the Accounts page. Each selected department carries a `MEMBER`, `CO_LEADER`, or `LEADER` department role and a customizable permission checkbox list with a "Reset to role defaults" action. New memberships receive the role's default permission grants, role changes without an explicit list reload the new role's defaults, and an explicit list is persisted verbatim (plus mandatory `VIEW_DEPARTMENT`). Removing the membership removes access to that department. Holding a co-leader or leader department role always keeps the account at least at the `DEPARTMENT_LEADER` role. The accounts table lists each person's departments and department roles.
 
-The update API rejects self-reporting and cycles in the reporting graph.
+The department personnel editor applies the same custom permission model per member with a Reset-to-defaults action. The update API rejects self-reporting and cycles in the reporting graph.
 
-## 7. Program domain and concurrency
+## 7. Registry, reports, and activity logs
+
+The **church registry contact book** (`RegistryContact`) stores name, contact, place of residence, church, gender (`MALE`, `FEMALE`, `OTHER`), and optional notes, with the creator and timestamps. All signed-in users with a completed password change can view/search/filter contacts and download registry reports; only church administrators can add, edit, or delete contacts. Registry report downloads (`/api/reports/registry`) support weekly, monthly, quarterly, annual, and all-time periods with an optional report date (`YYYY-MM-DD`, UTC). `lib/registry-analysis.ts` computes calendar period ranges, previous-period comparison, growth, gender split, church/residence groupings, and interval timelines (daily for weekly, weekly for monthly, monthly for quarterly/annual, yearly for all-time). PDFs include a summary, written analysis, activity timeline, gender analysis, church/residence tables, and the full contact list; Excel workbooks contain separate Summary, Period analysis, Gender analysis, By church, By residence, and Contacts sheets.
+
+The **reports centre** (`/reports`, administrator-only) downloads PDF and Excel reports for departments, programs, and accounts:
+
+- `GET /api/reports/departments?format=pdf|xlsx` — administrator-only without filters; when `departmentId` is supplied, an administrator or a manager with `MANAGE_DEPARTMENT` for that department may download that department's report.
+- `GET /api/reports/programs?format=pdf|xlsx` — administrator-only, optional `departmentId` filter.
+- `GET /api/reports/users?format=pdf|xlsx` — administrator-only, includes each account's custom department grants.
+- `GET /api/reports/registry?format=pdf|xlsx&period=...&date=...` — any user passing `apiAccess`.
+
+PDFs are rendered server-side with `pdf-lib` using standard Helvetica fonts (Unicode characters outside WinAnsi are transliterated or replaced safely); Excel workbooks are produced with `exceljs` (listed in `serverExternalPackages`). Department pages also expose PDF/Excel download buttons for their managers.
+
+The **Activity Logs** page (`/logs`, administrator-only) reads `AuditLog` with search across action, entity type/id, and actor name/email, entity-type filtering, and paginated results (25 per page). Audit entries are written transactionally wherever state changes; system login events are recorded on successful sign-in.
+
+## 8. Program domain and concurrency
 
 A program belongs to an optional department and contains an ordered list of typed items. Items support title, content, team notes, assignee, duration, and an optional existing FreeShow show ID.
 
@@ -141,9 +180,10 @@ DRAFT --submit--> PENDING_APPROVAL --approve--> APPROVED --publish--> PUBLISHED 
 - Archiving queues an archive command.
 - Every mutation checks an integer `version`. A stale client receives `409 VERSION_CONFLICT` instead of overwriting newer work.
 - Program events retain who performed each transition and any review note.
-- Audit records cover account, department, program, and bridge administration.
+- Audit records cover account, department, program, registry, registration, login, and bridge administration.
+- Administrators may permanently delete a program of any status; department leaders may delete only editable drafts (and only for departments where they hold `EDIT_PROGRAM`).
 
-## 8. FreeShow protocol
+## 9. FreeShow protocol
 
 DMS stores a snapshot in each command:
 
@@ -164,13 +204,13 @@ For `ARCHIVE_PROGRAM`, it calls `delete_project`. The bridge does not start show
 
 Delivery is at least once. Network failure after FreeShow changes but before acknowledgement can require manual inspection before retrying. Deterministic project IDs and local operational logs reduce ambiguity; a future production enhancement can add a durable bridge journal for exactly-once recovery.
 
-## 9. Data and audit retention
+## 10. Data and audit retention
 
-Core records include users, sessions, departments, memberships, grants, programs, items, events, audit logs, bridge devices, commands, and rate limits. Program deletion is restricted to editable drafts; published history is archived instead.
+Core records include users, sessions, departments, meetings, memberships, custom grant rows, programs, items, events, audit logs, bridge devices, commands, rate limits, registry contacts, and registration requests. Deleting a department permanently removes its timetable and memberships while keeping its programs (detached as church-wide); archiving hides it instead. Deleting an account reassigns authored history to the acting administrator, and audit logs retain entries with a null actor so removals remain traceable. Registration requests remain as reviewed records after approval or rejection.
 
-Production policy should define retention for expired sessions, old audit events, completed bridge commands, and database backups. DMS does not automatically purge these records.
+Production policy should define retention for expired sessions, old audit events, completed bridge commands, reviewed registration requests, and database backups. DMS does not automatically purge these records.
 
-## 10. Deployment and growth
+## 11. Deployment and growth
 
 Use one Next.js deployment and one PostgreSQL database per church for Version 1. Run migrations as a release step, seed only on a new installation, and keep `APP_URL` aligned with the exact HTTPS origin.
 

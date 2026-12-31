@@ -46,10 +46,17 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     const { user, access } = await apiAccess();
     const id = uuidSchema.parse((await context.params).id);
     const program = await findVisibleProgram(id, user, access);
-    assertProgramEdit(access, program);
+    // Leaders may only delete editable drafts; church administrators may remove any program.
+    if (!access.allDepartments) assertProgramEdit(access, program);
     await db.$transaction(async (tx) => {
       await tx.program.delete({ where: { id } });
-      await writeAudit(tx, { actorId: user.id, action: "PROGRAM_DELETED", entityType: "Program", entityId: id });
+      await writeAudit(tx, {
+        actorId: user.id,
+        action: "PROGRAM_DELETED",
+        entityType: "Program",
+        entityId: id,
+        metadata: { title: program.title, status: program.status },
+      });
     });
     return NextResponse.json({ ok: true });
   } catch (error) { return errorResponse(error); }

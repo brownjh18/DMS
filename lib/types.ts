@@ -45,12 +45,51 @@ export type DepartmentChoice = { id: string; name: string; color: string; isActi
 
 export type DepartmentMemberRoleValue = "LEADER" | "CO_LEADER" | "MEMBER";
 
+export type PermissionValue =
+  | "VIEW_DEPARTMENT"
+  | "MANAGE_DEPARTMENT"
+  | "ASSIGN_PERSONNEL"
+  | "EDIT_PROGRAM"
+  | "APPROVE_PROGRAM"
+  | "PUBLISH_PROGRAM";
+
 export type UserDepartmentView = {
   departmentId: string;
   name: string;
   color: string;
   isActive: boolean;
   role: DepartmentMemberRoleValue;
+  permissions: PermissionValue[];
+};
+
+export type RegistryGender = "MALE" | "FEMALE" | "OTHER";
+
+export type RegistryContactView = {
+  id: string;
+  name: string;
+  contact: string;
+  residence: string;
+  church: string;
+  gender: RegistryGender;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: { name: string } | null;
+};
+
+export type RegistrationRequestView = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  message: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  reviewNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+  requestedDepartment: { id: string; name: string } | null;
+  reviewedBy: { name: string } | null;
+  createdUser: { id: string; name: string } | null;
 };
 
 export type MemberView = {

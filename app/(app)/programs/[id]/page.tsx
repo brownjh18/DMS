@@ -24,5 +24,6 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
     if (error instanceof AppError && error.status === 404) notFound();
     throw error;
   }
-  return <ProgramEditor initialProgram={toProgramView(program)} departments={departments} canEdit={program.status === "DRAFT" && canEditProgram(access, program.departmentId)} canApprove={canApproveProgram(access, program.departmentId)} canPublish={canPublishProgram(access, program.departmentId)} canArchive={access.allDepartments} />;
+  const canEdit = program.status === "DRAFT" && canEditProgram(access, program.departmentId);
+  return <ProgramEditor initialProgram={toProgramView(program)} departments={departments} canEdit={canEdit} canApprove={canApproveProgram(access, program.departmentId)} canPublish={canPublishProgram(access, program.departmentId)} canArchive={access.allDepartments} canDelete={access.allDepartments || canEdit} />;
 }

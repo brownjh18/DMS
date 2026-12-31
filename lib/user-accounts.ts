@@ -1,13 +1,16 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { assert } from "@/lib/api";
-import type { DepartmentMemberRole } from "@/generated/prisma/client";
+import type { DepartmentMemberRole, Permission } from "@/generated/prisma/client";
 import type { UserDepartmentView } from "@/lib/types";
 
 /** Include clause that loads each account's department memberships for account views. */
 export const accountWithDepartments = {
   memberships: {
-    include: { department: { select: { id: true, name: true, color: true, isActive: true } } },
+    include: {
+      department: { select: { id: true, name: true, color: true, isActive: true } },
+      permissions: { select: { permission: true } },
+    },
     orderBy: { createdAt: "asc" },
   },
 } as const;
@@ -15,6 +18,7 @@ export const accountWithDepartments = {
 type MembershipWithDepartment = {
   role: DepartmentMemberRole;
   department: { id: string; name: string; color: string; isActive: boolean };
+  permissions: { permission: Permission }[];
 };
 
 export function toUserDepartments(memberships: readonly MembershipWithDepartment[]): UserDepartmentView[] {
@@ -24,6 +28,7 @@ export function toUserDepartments(memberships: readonly MembershipWithDepartment
     color: membership.department.color,
     isActive: membership.department.isActive,
     role: membership.role,
+    permissions: membership.permissions.map((item) => item.permission),
   }));
 }
 

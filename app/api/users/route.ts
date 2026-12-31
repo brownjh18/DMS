@@ -5,7 +5,7 @@ import { hashPassword } from "@/lib/password-hash";
 import { writeAudit } from "@/lib/audit";
 import { DEFAULT_TEMPORARY_PASSWORD } from "@/lib/passwords";
 import { accountWithDepartments, assertAssignableDepartments, toUserDepartments } from "@/lib/user-accounts";
-import { membershipDefaultPermissions, resolveAccountRole } from "@/lib/user-departments";
+import { membershipPermissions, resolveAccountRole } from "@/lib/user-departments";
 import { createUserSchema } from "@/lib/validation";
 
 export async function GET() {
@@ -42,7 +42,9 @@ export async function POST(request: Request) {
                 create: departments.map((membership) => ({
                   departmentId: membership.departmentId,
                   role: membership.role,
-                  permissions: { create: membershipDefaultPermissions(membership.role).map((permission) => ({ permission })) },
+                  permissions: {
+                    create: membershipPermissions(membership.role, membership.permissions).map((permission) => ({ permission })),
+                  },
                 })),
               }
             : undefined,

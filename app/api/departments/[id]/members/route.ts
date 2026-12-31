@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { apiAccess, assert, assertSameOrigin, errorResponse, jsonBody } from "@/lib/api";
 import { writeAudit } from "@/lib/audit";
-import { canAssignPersonnel, defaultPermissions } from "@/lib/permissions";
+import { canAssignPersonnel } from "@/lib/permissions";
+import { membershipPermissions } from "@/lib/user-departments";
 import { memberSchema, uuidSchema } from "@/lib/validation";
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -20,11 +21,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     assert(department, "Department not found", 404);
     assert(memberUser, "Active account not found", 404);
     if (input.reportsToId) assert(reportsTo?.departmentId === departmentId, "The reporting leader must belong to this department");
-    const permissions = [...new Set([...defaultPermissions(input.role), ...input.permissions])];
+    const permissions = membershipPermissions(input.role, input.permissions);
     const member = await db.$transaction(async (tx) => {
-      const created = await tx.departmentMember.create({ data: { ...input, departmentId, permissions: { create: permissions.map((permission) => ({ permission })) } } });
+      const { permissions: _permissions, ...memberData } = input;
+      const created = await tx.departmentMember.create({ data: { ...memberData, departmentId, permissions: { create: permissions.map((permission) => ({ permission })) } } });
       if (input.role !== "MEMBER" && memberUser.role === "MEMBER") await tx.user.update({ where: { id: memberUser.id }, data: { role: "DEPARTMENT_LEADER" } });
-      await writeAudit(tx, { actorId: user.id, action: "MEMBER_ASSIGNED", entityType: "DepartmentMember", entityId: created.id, metadata: { departmentId } });
+      await writeAudit(tx, { actorId: user.id, action: "MEMBER_ASSIGNED", entityType: "DepartmentMember", entityId: created.id, metadata: { departmentId, permissions } });
       return created;
     });
     return NextResponse.json({ member }, { status: 201 });

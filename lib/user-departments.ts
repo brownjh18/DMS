@@ -1,5 +1,5 @@
 import type { DepartmentMemberRole, Permission, Role } from "@/generated/prisma/client";
-import { defaultPermissions } from "@/lib/permissions";
+import { defaultPermissions, resolvePermissions } from "@/lib/permissions";
 
 export const DEPARTMENT_ROLE_LABELS: Record<DepartmentMemberRole, string> = {
   MEMBER: "Member",
@@ -18,6 +18,15 @@ export function hasLeadershipAssignment(assignments: readonly { role: Department
 /** Default grants applied whenever a department membership is created or its role changes. */
 export function membershipDefaultPermissions(role: DepartmentMemberRole): Permission[] {
   return defaultPermissions(role);
+}
+
+/**
+ * Grants to persist for a department membership. When an administrator supplies
+ * an explicit list it is used verbatim (with the mandatory view grant), giving
+ * full flexibility to tailor leader and member privileges per department.
+ */
+export function membershipPermissions(role: DepartmentMemberRole, permissions?: readonly Permission[] | null): Permission[] {
+  return resolvePermissions(role, permissions ?? undefined);
 }
 
 /**

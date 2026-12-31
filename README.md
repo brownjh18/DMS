@@ -6,17 +6,20 @@
 
 - Secure individual accounts with bcrypt password hashing and revocable database sessions.
 - Church administrator, department leader, and member roles.
-- Department profiles, weekly meeting timetables (one or more meeting times per department), leader/co-leader reporting lines, and department-specific grants.
-- Account creation and editing with department membership: place a person in one or more departments and set their department role (member, co-leader, or leader) from the Accounts page. The accounts table shows each person's departments.
+- Department profiles: a brief read-only profile page for selected departments with a separate edit modal, weekly meeting timetables (one or more meeting times per department), leader/co-leader reporting lines, and fully customizable department-specific permissions.
+- Account creation and editing with department membership: place a person in one or more departments and set their department role (member, co-leader, or leader) from the Accounts page. Administrators can freely customize which privileges each leader, co-leader, or member receives in each department, and the accounts table shows each person's departments and grants.
+- Deletion controls: administrators can permanently delete departments (their programs are kept as church-wide), delete programs (administrators any status, leaders editable drafts), and delete accounts (history is reassigned safely to the acting administrator), with self-delete and last-admin guards.
 - Drag-and-drop program run sheets with item editing and optimistic version checks.
 - Draft → pending approval → approved → published workflow, with rejection and return-to-draft notes.
-- Approval history, program events, and administrative audit logs.
-- New accounts start with the default temporary password `password` and must choose their own password at first sign-in before using DMS. Administrators can also reset passwords, deactivate accounts, and revoke sessions.
+- Approval history, program events, and a searchable administrative Activity Logs page covering logins, accounts, departments, programs, registry changes, registrations, and bridge devices.
+- Downloadable PDF reports with analysis and Excel (`.xlsx`) workbooks for departments, programs, and accounts, plus a church registry contact book (name, contact, place of residence, church, gender) with weekly, monthly, quarterly, annual, and all-time PDF analysis reports and Excel exports.
+- Public account registration requests at `/register`: visitors send a request that stays pending until a church administrator verifies and approves (creating the account) or rejects it.
+- New accounts start with the default temporary password `password` and must choose their own password at first sign-in before using DMS. Administrators can also reset passwords, deactivate accounts, revoke sessions, and delete accounts. Password fields on sign-in, registration, and change-password forms include show/hide eye buttons.
 - Windows FreeShow device registration, hashed device tokens, outbound polling, retries, acknowledgements, and revocation.
 - Responsive dashboard and PWA manifest/service worker.
 - PostgreSQL migrations, seed script, Docker Compose deployment, and unit/integration tests.
 
-**Version 1 scope:** one church per deployment. There is no tenant selector, public member portal, email delivery service, finance module, or live presentation-control interface.
+**Version 1 scope:** one church per deployment. There is no tenant selector, email delivery service, finance module, or live presentation-control interface. Public registration only submits a request for administrator verification; no account exists until it is approved.
 
 ## Requirements
 
@@ -82,7 +85,7 @@ npm run bridge:test
 npm run build
 ```
 
-The test suite covers role boundaries, workflow transitions, bridge command construction, FreeShow project creation, item ordering, and archive deletion. A real FreeShow Windows computer is still required for final device-version and presentation-workflow validation.
+The test suite covers role boundaries, custom department permission resolution, registry period analysis, report builders, validation schemas, PDF/Excel export generation, workflow transitions, bridge command construction, FreeShow project creation, item ordering, and archive deletion. A real FreeShow Windows computer is still required for final device-version and presentation-workflow validation.
 
 ## FreeShow bridge
 
@@ -111,7 +114,10 @@ For a real deployment, replace the Compose database password, keep PostgreSQL pr
 
 - Apply migrations with `npm run db:deploy`; never run `prisma migrate reset` against production.
 - Take and periodically test encrypted PostgreSQL backups. Bridge tokens are hashes and cannot be recovered; revoke and re-register a device if its token is lost.
-- Deactivate a user and revoke their sessions when access changes. Newly created accounts begin with the default temporary password `password` and must replace it at first sign-in. Administrator-triggered password resets generate a random one-time password that is displayed only once.
+- Deactivate or delete a user and revoke their sessions when access changes. Newly created accounts begin with the default temporary password `password` and must replace it at first sign-in. Administrator-triggered password resets generate a random one-time password that is displayed only once. Deleting an account reassigns its created programs, program events, and bridge devices to the acting administrator and keeps audit history with a null actor.
+- Registration requests are verified from **Accounts → Registration requests**. Approving creates the account with the applicant's chosen password; rejecting prevents sign-in with a clear message.
+- Department deletion is permanent and keeps programs as church-wide; archiving remains available for hiding a department while retaining its memberships and timetable.
+- Activity Logs (**/logs**) are administrator-only. Registry contacts are visible to all signed-in users with a completed password change, while only administrators can add, edit, or delete contacts.
 - Monitor failed bridge commands in **FreeShow → Recent sync commands**. Failed commands retry with backoff for up to ten delivery attempts.
 - Put DMS behind TLS and a trusted proxy. Same-origin checks supplement, but do not replace, session and role authorization.
 - Review `ARCHITECTURE.md` before adding modules or changing permissions.

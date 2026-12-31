@@ -24,12 +24,34 @@ export type ProgramVisibility = {
   status: ProgramStatus;
 };
 
+export const PERMISSION_OPTIONS = [
+  { value: "VIEW_DEPARTMENT", label: "View department", help: "See the profile and related programs" },
+  { value: "MANAGE_DEPARTMENT", label: "Manage profile", help: "Edit department details" },
+  { value: "ASSIGN_PERSONNEL", label: "Assign personnel", help: "Add, edit, and remove members" },
+  { value: "EDIT_PROGRAM", label: "Edit programs", help: "Create and edit drafts" },
+  { value: "APPROVE_PROGRAM", label: "Approve programs", help: "Approve, reject, and return programs" },
+  { value: "PUBLISH_PROGRAM", label: "Publish programs", help: "Publish approved programs" },
+] as const satisfies readonly { value: Permission; label: string; help: string }[];
+
+export const ALL_PERMISSIONS: Permission[] = PERMISSION_OPTIONS.map((option) => option.value);
+
 export function defaultPermissions(role: DepartmentMemberRole): Permission[] {
   const base: Permission[] = ["VIEW_DEPARTMENT"];
   if (role === "LEADER" || role === "CO_LEADER") {
     return [...base, "MANAGE_DEPARTMENT", "ASSIGN_PERSONNEL", "EDIT_PROGRAM", "APPROVE_PROGRAM"];
   }
   return base;
+}
+
+/**
+ * Resolves the exact grants for a department membership. An explicit grant list
+ * wins (so administrators can tailor leader and member privileges freely);
+ * otherwise the role's default grants apply. Viewing the department is always
+ * included because membership itself makes the department visible.
+ */
+export function resolvePermissions(role: DepartmentMemberRole, permissions?: readonly Permission[] | null): Permission[] {
+  const base = permissions ?? defaultPermissions(role);
+  return [...new Set<Permission>(["VIEW_DEPARTMENT", ...base])];
 }
 
 export function buildAccess(
@@ -49,9 +71,6 @@ export function buildAccess(
 
   for (const membership of memberships) {
     visible.add(membership.departmentId);
-    if (!admin && (membership.role === "LEADER" || membership.role === "CO_LEADER")) {
-      editable.add(membership.departmentId);
-    }
     for (const { permission } of membership.permissions) {
       if (permission === "MANAGE_DEPARTMENT") managed.add(membership.departmentId);
       if (permission === "ASSIGN_PERSONNEL") personnel.add(membership.departmentId);

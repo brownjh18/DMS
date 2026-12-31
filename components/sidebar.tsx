@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Building2, CalendarDays, LayoutDashboard, Menu, MonitorPlay, Users, X, Church } from "lucide-react";
+import { BookUser, Building2, CalendarDays, FileDown, LayoutDashboard, Menu, MonitorPlay, ScrollText, Users, X, Church } from "lucide-react";
 
 export function Sidebar({ isAdmin, canManageDepartments }: { isAdmin: boolean; canManageDepartments: boolean }) {
   const pathname = usePathname();
@@ -11,8 +11,13 @@ export function Sidebar({ isAdmin, canManageDepartments }: { isAdmin: boolean; c
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/programs", label: "Programs", icon: CalendarDays },
     { href: "/departments", label: "Departments", icon: Building2 },
-    ...(canManageDepartments ? [{ href: "/users", label: "Accounts", icon: Users, adminOnly: true }] : []),
-    ...(isAdmin ? [{ href: "/freeshow", label: "FreeShow", icon: MonitorPlay }] : []),
+    { href: "/registry", label: "Church Registry", icon: BookUser },
+    ...(canManageDepartments ? [{ href: "/users", label: "Accounts", icon: Users }] : []),
+    ...(isAdmin ? [
+      { href: "/reports", label: "Reports", icon: FileDown },
+      { href: "/freeshow", label: "FreeShow", icon: MonitorPlay },
+      { href: "/logs", label: "Activity Logs", icon: ScrollText },
+    ] : []),
   ];
   return <>
     <button className="mobile-menu-button" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu /></button>

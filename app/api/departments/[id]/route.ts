@@ -37,26 +37,49 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         await tx.departmentMeeting.deleteMany({ where: { departmentId: id } });
         if (meetings.length) await tx.departmentMeeting.createMany({ data: meetings.map((meeting) => ({ departmentId: id, ...meetingCreateData(meeting) })) });
       }
-      await writeAudit(tx, { actorId: user.id, action: "DEPARTMENT_UPDATED", entityType: "Department", entityId: id });
+      await writeAudit(tx, { actorId: user.id, action: "DEPARTMENT_UPDATED", entityType: "Department", entityId: id, metadata: { name: scalars.name } });
       return tx.department.findUniqueOrThrow({ where: { id }, include: { meetings: { orderBy: { createdAt: "asc" } } } });
     });
     return NextResponse.json({ department });
   } catch (error) { return errorResponse(error); }
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+/**
+ * DELETE permanently removes a department. Pass `?archive=1` to archive it
+ * instead (the previous behaviour) so existing programs keep their history.
+ */
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    assertSameOrigin(_request);
+    assertSameOrigin(request);
     const { user, access } = await apiAccess();
     const id = uuidSchema.parse((await context.params).id);
-    assert(access.allDepartments, "Only a church administrator can archive a department", 403);
-    const activePrograms = await db.program.count({ where: { departmentId: id, status: { not: "ARCHIVED" } } });
-    assert(activePrograms === 0, "Archive or move this department's active programs first", 409, "DEPARTMENT_IN_USE");
-    const department = await db.$transaction(async (tx) => {
-      const updated = await tx.department.update({ where: { id }, data: { isActive: false } });
-      await writeAudit(tx, { actorId: user.id, action: "DEPARTMENT_ARCHIVED", entityType: "Department", entityId: id });
-      return updated;
+    assert(access.allDepartments, "Only a church administrator can delete a department", 403, "ADMIN_REQUIRED");
+    const department = await db.department.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } });
+    assert(department, "Department not found", 404, "NOT_FOUND");
+    const archive = new URL(request.url).searchParams.get("archive") === "1";
+
+    if (archive) {
+      const activePrograms = await db.program.count({ where: { departmentId: id, status: { not: "ARCHIVED" } } });
+      assert(activePrograms === 0, "Archive or move this department's active programs first", 409, "DEPARTMENT_IN_USE");
+      const updated = await db.$transaction(async (tx) => {
+        const result = await tx.department.update({ where: { id }, data: { isActive: false } });
+        await writeAudit(tx, { actorId: user.id, action: "DEPARTMENT_ARCHIVED", entityType: "Department", entityId: id, metadata: { name: department.name } });
+        return result;
+      });
+      return NextResponse.json({ department: updated });
+    }
+
+    await db.$transaction(async (tx) => {
+      const detachedPrograms = await tx.program.count({ where: { departmentId: id } });
+      await tx.department.delete({ where: { id } });
+      await writeAudit(tx, {
+        actorId: user.id,
+        action: "DEPARTMENT_DELETED",
+        entityType: "Department",
+        entityId: id,
+        metadata: { name: department.name, detachedPrograms },
+      });
     });
-    return NextResponse.json({ department });
+    return NextResponse.json({ ok: true });
   } catch (error) { return errorResponse(error); }
 }

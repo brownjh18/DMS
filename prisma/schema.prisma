@@ -65,6 +65,18 @@ enum BridgeCommandStatus {
   FAILED
 }
 
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model User {
   id                 String    @id @default(uuid()) @db.Uuid
   email              String    @unique
@@ -88,6 +100,9 @@ model User {
   sessions              Session[]
   auditLogs             AuditLog[]
   bridgeDevices         BridgeDevice[]
+  registryContacts      RegistryContact[]     @relation("RegistryCreator")
+  reviewedRegistrations RegistrationRequest[] @relation("RegistrationReviewer")
+  createdRegistrations  RegistrationRequest[] @relation("RegistrationUser")
 
   @@index([isActive])
   @@map("users")
@@ -127,9 +142,10 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  members  DepartmentMember[]
-  programs Program[]
-  meetings DepartmentMeeting[]
+  members               DepartmentMember[]
+  programs              Program[]
+  meetings              DepartmentMeeting[]
+  registrationRequests  RegistrationRequest[]
 
   @@index([isActive])
   @@map("departments")
@@ -263,16 +279,17 @@ model ProgramEvent {
 
 model AuditLog {
   id         String   @id @default(uuid()) @db.Uuid
-  actorId    String   @db.Uuid
+  actorId    String?  @db.Uuid
   action     String
   entityType String
   entityId   String
   metadata   Json?
   createdAt  DateTime @default(now())
-  actor      User     @relation(fields: [actorId], references: [id])
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([entityType, entityId])
   @@index([createdAt])
+  @@index([action])
   @@map("audit_logs")
 }
 
@@ -312,4 +329,49 @@ model BridgeCommand {
 
   @@index([deviceId, status, createdAt])
   @@map("bridge_commands")
+}
+
+model RegistryContact {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  contact     String
+  residence   String
+  church      String
+  gender      Gender
+  notes       String?
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation("RegistryCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([name])
+  @@index([church])
+  @@index([createdAt])
+  @@map("registry_contacts")
+}
+
+model RegistrationRequest {
+  id                    String             @id @default(uuid()) @db.Uuid
+  name                  String
+  email                 String
+  phone                 String?
+  passwordHash          String
+  requestedDepartmentId String?            @db.Uuid
+  message               String?
+  status                RegistrationStatus @default(PENDING)
+  reviewedById          String?            @db.Uuid
+  reviewedAt            DateTime?
+  reviewNote            String?
+  createdUserId         String?            @unique @db.Uuid
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  requestedDepartment Department? @relation(fields: [requestedDepartmentId], references: [id], onDelete: SetNull)
+  reviewedBy          User?       @relation("RegistrationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  createdUser         User?       @relation("RegistrationUser", fields: [createdUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([email])
+  @@map("registration_requests")
 }

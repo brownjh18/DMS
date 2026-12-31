@@ -36,3 +36,19 @@ export async function clearFailedLogins(ip: string, email: string) {
 export async function clientIp(headers: Headers) {
   return headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
 }
+
+/** Counts an action against a fixed-window limit stored in PostgreSQL. */
+export async function consumeRateLimit(key: string, options: { max: number; windowMs: number; message?: string }) {
+  const now = new Date();
+  const existing = await db.rateLimit.findUnique({ where: { key } });
+  const active = Boolean(existing && existing.expiresAt > now);
+  if (active && existing && existing.count >= options.max) {
+    throw new AppError(options.message ?? "Too many attempts. Please try again later.", 429, "RATE_LIMITED");
+  }
+  const expiresAt = active && existing ? existing.expiresAt : new Date(now.getTime() + options.windowMs);
+  await db.rateLimit.upsert({
+    where: { key },
+    create: { key, count: 1, expiresAt },
+    update: { count: (active && existing ? existing.count : 0) + 1, expiresAt },
+  });
+}

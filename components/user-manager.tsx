@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { KeyRound, Plus, ShieldCheck, UserCheck, UserX } from "lucide-react";
+import { KeyRound, Plus, ShieldCheck, Trash2, UserCheck, UserX } from "lucide-react";
 import { Modal, SecretReveal } from "@/components/modal";
 import { formatDateTime } from "@/components/ui";
 import {
@@ -12,8 +12,9 @@ import {
   toAssignmentPayload,
   type AssignmentDraft,
 } from "@/components/department-assignments";
+import { resolvePermissions } from "@/lib/permissions";
 import { DEPARTMENT_ROLE_LABELS, resolveAccountRole } from "@/lib/user-departments";
-import type { DepartmentChoice, UserDepartmentView } from "@/lib/types";
+import type { DepartmentChoice, PermissionValue, UserDepartmentView } from "@/lib/types";
 
 type AccountRole = "CHURCH_ADMIN" | "DEPARTMENT_LEADER" | "MEMBER";
 type Account = {
@@ -57,7 +58,13 @@ export function UserManager({ users, departments, currentUserId }: { users: Acco
   }
   function changeCreateRole(role: AccountRole) {
     setForm((current) => ({ ...current, role }));
-    if (role === "MEMBER") setCreateDepartments((current) => current.map((assignment) => ({ ...assignment, role: "MEMBER" as const })));
+    if (role === "MEMBER") {
+      setCreateDepartments((current) => current.map((assignment) => ({
+        ...assignment,
+        role: "MEMBER" as const,
+        permissions: resolvePermissions("MEMBER") as PermissionValue[],
+      })));
+    }
   }
   function changeCreateDepartments(next: AssignmentDraft[]) {
     setCreateDepartments(next);
@@ -100,7 +107,13 @@ export function UserManager({ users, departments, currentUserId }: { users: Acco
   }
   function changeEditRole(role: AccountRole) {
     setEditForm((current) => ({ ...current, role }));
-    if (role === "MEMBER") setEditDepartments((current) => current.map((assignment) => ({ ...assignment, role: "MEMBER" as const })));
+    if (role === "MEMBER") {
+      setEditDepartments((current) => current.map((assignment) => ({
+        ...assignment,
+        role: "MEMBER" as const,
+        permissions: resolvePermissions("MEMBER") as PermissionValue[],
+      })));
+    }
   }
   function changeEditDepartments(next: AssignmentDraft[]) {
     setEditDepartments(next);
@@ -144,6 +157,22 @@ export function UserManager({ users, departments, currentUserId }: { users: Acco
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to update account");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeUser(user: Account) {
+    if (!window.confirm(`Permanently delete ${user.name}'s account? Their department memberships and sessions will be removed. This cannot be undone.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/users/${user.id}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to delete account");
+      router.refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to delete account");
     } finally {
       setBusy(false);
     }
@@ -223,6 +252,7 @@ export function UserManager({ users, departments, currentUserId }: { users: Acco
                     <button className="icon-button" onClick={() => openEdit(user)} aria-label={`Edit ${user.name}`}><ShieldCheck size={15} /></button>
                     <button className="icon-button" onClick={() => reset(user)} disabled={busy || !user.isActive} aria-label={`Reset password for ${user.name}`}><KeyRound size={15} /></button>
                     <button className="icon-button" onClick={() => toggleActive(user)} disabled={busy} aria-label={`${user.isActive ? "Deactivate" : "Activate"} ${user.name}`}>{user.isActive ? <UserX size={15} /> : <UserCheck size={15} />}</button>
+                    <button className="icon-button icon-button-danger" onClick={() => removeUser(user)} disabled={busy || user.id === currentUserId} aria-label={`Delete ${user.name}`} title={user.id === currentUserId ? "You cannot delete your own account" : "Delete account permanently"}><Trash2 size={15} /></button>
                   </div>
                 </td>
               </tr>
@@ -258,7 +288,7 @@ export function UserManager({ users, departments, currentUserId }: { users: Acco
       </form>
     </Modal>
 
-    <Modal open={Boolean(editing)} onClose={closeEdit} title="Edit account" description="Update profile, department membership, and church-wide access." wide>
+    <Modal open={Boolean(editing)} onClose={closeEdit} title="Edit account" description="Update profile, department membership, custom department privileges, and church-wide access." wide>
       <form onSubmit={update}>
         {error && <div className="form-error">{error}</div>}
         <div className="form-grid">

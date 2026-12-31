@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { apiAccess, assert, assertSameOrigin, errorResponse, jsonBody } from "@/lib/api";
 import { writeAudit } from "@/lib/audit";
-import { canAssignPersonnel, defaultPermissions } from "@/lib/permissions";
+import { canAssignPersonnel } from "@/lib/permissions";
+import { membershipPermissions } from "@/lib/user-departments";
 import { updateMemberSchema, uuidSchema } from "@/lib/validation";
 
 function wouldCreateCycle(memberId: string, reportsToId: string, members: { id: string; reportsToId: string | null }[]) {
@@ -33,7 +34,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       const leader = all.find((row) => row.id === input.reportsToId);
       assert(leader, "Reporting leader not found", 404);
     }
-    const permissions = input.permissions ? [...new Set([...defaultPermissions(input.role ?? member.role), ...input.permissions])] : undefined;
+    const nextRole = input.role ?? member.role;
+    const roleChanged = nextRole !== member.role;
+    // Explicit grants win (full flexibility); a role change without grants reloads the new role's defaults.
+    const permissions = input.permissions !== undefined
+      ? membershipPermissions(nextRole, input.permissions)
+      : roleChanged ? membershipPermissions(nextRole) : undefined;
     const updated = await db.$transaction(async (tx) => {
       const result = await tx.departmentMember.update({
         where: { id: memberId },
@@ -42,7 +48,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
           ...(permissions ? { permissions: { deleteMany: {}, create: permissions.map((permission) => ({ permission })) } } : {}),
         },
       });
-      await writeAudit(tx, { actorId: user.id, action: "MEMBER_UPDATED", entityType: "DepartmentMember", entityId: memberId });
+      if (nextRole !== "MEMBER") {
+        const owner = await tx.user.findUnique({ where: { id: member.userId }, select: { role: true } });
+        if (owner?.role === "MEMBER") await tx.user.update({ where: { id: member.userId }, data: { role: "DEPARTMENT_LEADER" } });
+      }
+      await writeAudit(tx, { actorId: user.id, action: "MEMBER_UPDATED", entityType: "DepartmentMember", entityId: memberId, metadata: { departmentId, ...(permissions ? { permissions } : {}) } });
       return result;
     });
     return NextResponse.json({ member: updated });
