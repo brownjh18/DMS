@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: "standalone",
+  // Vercel manages the Next.js server output itself; standalone is for Docker/self-hosting.
+  ...(process.env.VERCEL ? {} : { output: "standalone" }),
   poweredByHeader: false,
   serverExternalPackages: ["exceljs"],
   async headers() {

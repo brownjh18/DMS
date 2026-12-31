@@ -58,6 +58,14 @@ export function assertSameOrigin(request: Request) {
   const configured = (process.env.TRUSTED_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
   const appUrl = process.env.APP_URL ?? "http://localhost:3000";
   const allowed = new Set([appUrl, ...configured]);
+  // Vercel preview/deployment domains are assigned by the platform per deployment.
+  if (process.env.VERCEL) {
+    for (const host of [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
+      if (host) allowed.add(`https://${host}`);
+    }
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    if (forwardedHost) allowed.add(`https://${forwardedHost}`);
+  }
   if (process.env.NODE_ENV !== "production") {
     allowed.add("http://localhost:3000");
     allowed.add("http://127.0.0.1:3000");

@@ -93,6 +93,26 @@ See **[bridge-windows/README.md](bridge-windows/README.md)** for Windows setup, 
 
 ## Cloud deployment
 
+### Vercel
+
+1. Create a managed PostgreSQL database (Neon, Supabase, or Vercel Marketplace Postgres) and use its pooled, TLS-enabled connection string as `DATABASE_URL` (for example with `?sslmode=require`).
+2. Import the GitHub repository into Vercel, or link and deploy from the CLI with `npx vercel link` and `npx vercel --prod`.
+3. Set the Vercel environment variables:
+   - `DATABASE_URL` — hosted PostgreSQL connection string (Production, and Preview if preview deployments need a database).
+   - `APP_URL` — exact production origin, e.g. `https://dms.your-church.org` or `https://<project>.vercel.app`.
+   - `TRUSTED_ORIGINS` — optional comma-separated extra origins.
+4. Vercel automatically runs `npm run vercel-build`, which generates Prisma Client, applies pending migrations with `prisma migrate deploy`, and builds Next.js. `output: "standalone"` is skipped on Vercel because Vercel packages the Next.js server itself.
+5. Seed the initial administrator once against the hosted database from your machine:
+
+   ```powershell
+   $env:DATABASE_URL='postgresql://...'
+   $env:SEED_ADMIN_EMAIL='admin@your-church.org'
+   $env:SEED_ADMIN_PASSWORD='a-long-unique-initial-password'
+   npm run db:seed
+   ```
+
+Vercel preview and deployment domains (`VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, and the request's forwarded host) are automatically accepted for same-origin mutation checks, so preview deployments work without changing `APP_URL`. The Windows FreeShow bridge works unchanged against the HTTPS Vercel URL.
+
 ### Docker Compose
 
 The included Compose file runs PostgreSQL, applies migrations, seeds the administrator once, and starts DMS:

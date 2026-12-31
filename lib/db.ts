@@ -8,7 +8,8 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 function createPrismaClient() {
   const adapter = new PrismaPg({
     connectionString: process.env.DATABASE_URL,
-    max: 10,
+    // Serverless instances should hold only a few pooled connections each.
+    max: process.env.VERCEL ? 3 : 10,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
   });
@@ -18,5 +19,6 @@ function createPrismaClient() {
   });
 }
 
+// Cache the client across hot reloads and warm serverless invocations.
 export const db = globalForPrisma.prisma ?? createPrismaClient();
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
+globalForPrisma.prisma = db;
