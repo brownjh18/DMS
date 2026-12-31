@@ -1,13 +1,18 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
 
-if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
+const connectionString =
+  process.env.DATABASE_URL ||
+  process.env.DATABASE_URL_POOLED ||
+  process.env.POSTGRES_URL ||
+  process.env.PRISMA_DATABASE_URL;
+if (!connectionString) throw new Error("DATABASE_URL is required");
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 function createPrismaClient() {
   const adapter = new PrismaPg({
-    connectionString: process.env.DATABASE_URL,
+    connectionString,
     // Serverless instances should hold only a few pooled connections each.
     max: process.env.VERCEL ? 3 : 10,
     connectionTimeoutMillis: 5000,
