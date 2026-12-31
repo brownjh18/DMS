@@ -4,6 +4,7 @@ generated/
 
 .env
 .env.local
+.env.vercel*
 *.log
 .DS_Store
 bridge-windows/config.json
