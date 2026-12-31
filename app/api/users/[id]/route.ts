@@ -1,0 +1,87 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { apiAdmin, AppError, assert, assertSameOrigin, errorResponse, jsonBody, publicUser } from "@/lib/api";
+import { writeAudit } from "@/lib/audit";
+import { accountWithDepartments, assertAssignableDepartments, toUserDepartments } from "@/lib/user-accounts";
+import { membershipDefaultPermissions, resolveAccountRole } from "@/lib/user-departments";
+import { updateUserSchema, uuidSchema } from "@/lib/validation";
+
+async function guardLastAdmin(id: string, currentRole: string, nextRole?: string, nextActive?: boolean) {
+  if (currentRole !== "CHURCH_ADMIN") return;
+  const losesAdmin = (nextRole && nextRole !== "CHURCH_ADMIN") || nextActive === false;
+  if (!losesAdmin) return;
+  const activeAdmins = await db.user.count({ where: { role: "CHURCH_ADMIN", isActive: true } });
+  assert(activeAdmins > 1, "At least one active church administrator must remain", 409, "LAST_ADMIN");
+}
+
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  try {
+    assertSameOrigin(request);
+    const admin = await apiAdmin();
+    const id = uuidSchema.parse((await context.params).id);
+    const parsed = updateUserSchema.parse(await jsonBody(request));
+    const { departments, ...changes } = parsed;
+    const current = await db.user.findUnique({
+      where: { id },
+      include: { memberships: { select: { id: true, departmentId: true, role: true } } },
+    });
+    assert(current, "User not found", 404, "NOT_FOUND");
+    if (id === admin.id && ((changes.role !== undefined && changes.role !== current.role) || changes.isActive === false)) {
+      throw new AppError("You cannot change your own administrator access", 409, "SELF_ADMIN_LOCK");
+    }
+    await guardLastAdmin(id, current.role, changes.role, changes.isActive);
+
+    if (departments !== undefined) {
+      const existingIds = new Set(current.memberships.map((membership) => membership.departmentId));
+      await assertAssignableDepartments(departments, existingIds);
+    }
+
+    const nextMemberships = departments ?? current.memberships;
+    const data = { ...changes, role: resolveAccountRole(changes.role ?? current.role, nextMemberships) };
+    const updated = await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id }, data });
+      if (departments !== undefined) {
+        const existing = new Map(current.memberships.map((membership) => [membership.departmentId, membership]));
+        const nextIds = new Set(departments.map((membership) => membership.departmentId));
+        const removedIds = current.memberships.filter((membership) => !nextIds.has(membership.departmentId)).map((membership) => membership.id);
+        if (removedIds.length) await tx.departmentMember.deleteMany({ where: { id: { in: removedIds } } });
+        for (const membership of departments) {
+          const previous = existing.get(membership.departmentId);
+          if (!previous) {
+            await tx.departmentMember.create({
+              data: {
+                departmentId: membership.departmentId,
+                userId: id,
+                role: membership.role,
+                permissions: { create: membershipDefaultPermissions(membership.role).map((permission) => ({ permission })) },
+              },
+            });
+          } else if (previous.role !== membership.role) {
+            await tx.departmentMember.update({
+              where: { id: previous.id },
+              data: {
+                role: membership.role,
+                permissions: {
+                  deleteMany: {},
+                  create: membershipDefaultPermissions(membership.role).map((permission) => ({ permission })),
+                },
+              },
+            });
+          }
+        }
+      }
+      if (data.isActive === false) await tx.session.deleteMany({ where: { userId: id } });
+      await writeAudit(tx, {
+        actorId: admin.id,
+        action: "USER_UPDATED",
+        entityType: "User",
+        entityId: id,
+        metadata: { changes: Object.keys(parsed) },
+      });
+      return tx.user.findUniqueOrThrow({ where: { id }, include: accountWithDepartments });
+    });
+    return NextResponse.json({ user: { ...publicUser(updated), departments: toUserDepartments(updated.memberships) } });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}

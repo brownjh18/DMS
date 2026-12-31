@@ -1,0 +1,315 @@
+// DMS Version 1 — modular monolith data model. Finance is intentionally excluded.
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+  runtime  = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CHURCH_ADMIN
+  DEPARTMENT_LEADER
+  MEMBER
+}
+
+enum DepartmentMemberRole {
+  LEADER
+  CO_LEADER
+  MEMBER
+}
+
+enum Permission {
+  VIEW_DEPARTMENT
+  MANAGE_DEPARTMENT
+  ASSIGN_PERSONNEL
+  EDIT_PROGRAM
+  APPROVE_PROGRAM
+  PUBLISH_PROGRAM
+}
+
+enum ProgramStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ProgramItemType {
+  SONG
+  SPEAKER
+  PRAYER
+  SCRIPTURE
+  VIDEO
+  ANNOUNCEMENT
+  CUSTOM
+}
+
+enum BridgeDeviceStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum BridgeCommandType {
+  SYNC_PROGRAM
+  ARCHIVE_PROGRAM
+}
+
+enum BridgeCommandStatus {
+  PENDING
+  DELIVERED
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  email              String    @unique
+  name               String
+  phone              String?
+  role               Role      @default(MEMBER)
+  passwordHash       String
+  isActive           Boolean   @default(true)
+  mustChangePassword Boolean   @default(false)
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  memberships           DepartmentMember[]
+  departmentPermissions DepartmentPermission[]
+  createdPrograms       Program[]              @relation("ProgramCreator")
+  submittedPrograms     Program[]              @relation("ProgramSubmitter")
+  approvedPrograms      Program[]              @relation("ProgramApprover")
+  publishedPrograms     Program[]              @relation("ProgramPublisher")
+  programEvents         ProgramEvent[]
+  sessions              Session[]
+  auditLogs             AuditLog[]
+  bridgeDevices         BridgeDevice[]
+
+  @@index([isActive])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model RateLimit {
+  key       String   @id
+  count     Int      @default(0)
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@map("rate_limits")
+}
+
+model Department {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String?
+  vision      String?
+  location    String?
+  color       String   @default("#4f46e5")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members  DepartmentMember[]
+  programs Program[]
+  meetings DepartmentMeeting[]
+
+  @@index([isActive])
+  @@map("departments")
+}
+
+model DepartmentMeeting {
+  id           String   @id @default(uuid()) @db.Uuid
+  departmentId String   @db.Uuid
+  day          String
+  startTime    String
+  endTime      String?
+  label        String?
+  location     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@index([departmentId])
+  @@map("department_meetings")
+}
+
+model DepartmentMember {
+  id           String               @id @default(uuid()) @db.Uuid
+  departmentId String               @db.Uuid
+  userId       String               @db.Uuid
+  role         DepartmentMemberRole @default(MEMBER)
+  title        String?
+  reportsToId  String?              @db.Uuid
+  sortOrder    Int                  @default(0)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  department  Department             @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportsTo   DepartmentMember?      @relation("LeadershipHierarchy", fields: [reportsToId], references: [id], onDelete: SetNull)
+  reports     DepartmentMember[]     @relation("LeadershipHierarchy")
+  permissions DepartmentPermission[]
+
+  @@unique([departmentId, userId])
+  @@index([userId])
+  @@index([reportsToId])
+  @@map("department_members")
+}
+
+model DepartmentPermission {
+  id           String           @id @default(uuid()) @db.Uuid
+  membershipId String           @db.Uuid
+  permission   Permission
+  membership   DepartmentMember @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  user         User?            @relation(fields: [userId], references: [id])
+  userId       String?          @db.Uuid
+
+  @@unique([membershipId, permission])
+  @@index([membershipId])
+  @@map("department_permissions")
+}
+
+model Program {
+  id            String        @id @default(uuid()) @db.Uuid
+  title         String
+  description   String?
+  serviceDate   DateTime      @db.Date
+  startTime     String        @default("09:00")
+  location      String?
+  status        ProgramStatus @default(DRAFT)
+  version       Int           @default(1)
+  rejectionNote String?
+  departmentId  String?       @db.Uuid
+  createdById   String        @db.Uuid
+  submittedById String?       @db.Uuid
+  approvedById  String?       @db.Uuid
+  publishedById String?       @db.Uuid
+  submittedAt   DateTime?
+  approvedAt    DateTime?
+  publishedAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  department     Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdBy      User            @relation("ProgramCreator", fields: [createdById], references: [id])
+  submittedBy    User?           @relation("ProgramSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  approvedBy     User?           @relation("ProgramApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  publishedBy    User?           @relation("ProgramPublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+  items          ProgramItem[]
+  events         ProgramEvent[]
+  bridgeCommands BridgeCommand[]
+
+  @@index([serviceDate])
+  @@index([status])
+  @@index([departmentId])
+  @@map("programs")
+}
+
+model ProgramItem {
+  id              String          @id @default(uuid()) @db.Uuid
+  programId       String          @db.Uuid
+  position        Int
+  title           String
+  type            ProgramItemType @default(CUSTOM)
+  content         String?
+  notes           String?
+  assignee        String?
+  durationMinutes Int             @default(5)
+  freeshowShowId  String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  program Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@unique([programId, position])
+  @@index([programId, position])
+  @@map("program_items")
+}
+
+model ProgramEvent {
+  id         String         @id @default(uuid()) @db.Uuid
+  programId  String         @db.Uuid
+  actorId    String         @db.Uuid
+  action     String
+  fromStatus ProgramStatus?
+  toStatus   ProgramStatus?
+  note       String?
+  createdAt  DateTime       @default(now())
+  program    Program        @relation(fields: [programId], references: [id], onDelete: Cascade)
+  actor      User           @relation(fields: [actorId], references: [id])
+
+  @@index([programId, createdAt])
+  @@map("program_events")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String   @db.Uuid
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  actor      User     @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model BridgeDevice {
+  id              String             @id @default(uuid()) @db.Uuid
+  name            String
+  tokenHash       String             @unique
+  status          BridgeDeviceStatus @default(ACTIVE)
+  lastSeenAt      DateTime?
+  lastError       String?
+  freeShowVersion String?
+  createdById     String             @db.Uuid
+  createdAt       DateTime           @default(now())
+  revokedAt       DateTime?
+  createdBy       User               @relation(fields: [createdById], references: [id])
+  commands        BridgeCommand[]
+
+  @@index([status])
+  @@map("bridge_devices")
+}
+
+model BridgeCommand {
+  id            String              @id @default(uuid()) @db.Uuid
+  deviceId      String              @db.Uuid
+  programId     String?             @db.Uuid
+  type          BridgeCommandType
+  payload       Json
+  status        BridgeCommandStatus @default(PENDING)
+  attempts      Int                 @default(0)
+  lastAttemptAt DateTime?
+  error         String?
+  createdAt     DateTime            @default(now())
+  completedAt   DateTime?
+
+  device  BridgeDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  program Program?     @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, status, createdAt])
+  @@map("bridge_commands")
+}

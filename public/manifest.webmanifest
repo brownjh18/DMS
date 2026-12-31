@@ -1,0 +1,13 @@
+{
+  "name": "DMS — Church Management",
+  "short_name": "DMS",
+  "description": "Church departments, service programs, approvals, and FreeShow integration.",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f6fa",
+  "theme_color": "#151a2c",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

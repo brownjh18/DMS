@@ -1,0 +1,8 @@
+{
+  "dmsUrl": "https://dms.example.church",
+  "token": "paste-the-one-time-token-from-dms-here",
+  "freeshowHost": "127.0.0.1",
+  "freeshowPort": 5506,
+  "freeshowAuth": "",
+  "pollInterval": 5000
+}

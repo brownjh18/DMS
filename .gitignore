@@ -1,0 +1,11 @@
+node_modules/
+.next/
+generated/
+
+.env
+.env.local
+*.log
+.DS_Store
+bridge-windows/config.json
+coverage/
+*.tsbuildinfo
